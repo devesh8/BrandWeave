@@ -12,7 +12,7 @@ const S = {
   refs: [],
   voice: { lang: 'hi-IN', original: '', english: '', extracted: [], rec: false },
   wa: { linked: false, started: false, lastPost: null, linking: false },
-  tab: null, device: 'desktop', cart: 0, extraProducts: [], lang: 'EN',
+  tab: null, device: innerWidth < 700 ? 'mobile' : 'desktop', cart: 0, extraProducts: [], lang: 'EN',
 };
 
 /* ================= colour helpers ================= */
@@ -91,35 +91,6 @@ const ICONS = {
   mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
   stop: '<svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></svg>',
 };
-
-/* ================= intro ================= */
-function renderIntro() {
-  S.screen = 'intro';
-  app.innerHTML = `
-  <section class="intro">
-    <div>
-      <span class="eyebrow">Brand studio for small businesses</span>
-      <h1><s>Write a prompt.</s><br>Answer what you already know.</h1>
-      <p class="lead">Upload your logo, tap a few answers or just speak in your own language. BrandWeave builds your website, online store, social graphics and promo videos. After that, run it all from WhatsApp.</p>
-      <div class="intro-actions">
-        <button class="btn lg" data-act="start">Start building, it’s free</button>
-        <button class="btn lg ghost" data-act="demo">See a demo business</button>
-      </div>
-      <div class="pillars">
-        <div class="pillar"><b>No prompts</b>12 guided steps, mostly taps</div>
-        <div class="pillar"><b>Any language</b>Speak, and we translate</div>
-        <div class="pillar"><b>WhatsApp-first</b>“Diwali post 20% off” → done</div>
-      </div>
-    </div>
-    <div class="intro-visual" aria-hidden="true">
-      <div class="iv-card iv-q"><small>Step 3 of 12</small><h4>What kind of business is it?</h4>
-        <div class="iv-chips"><span>Food</span><span>Fashion</span><span class="on">✓ Handicrafts</span><span>Beauty</span><span>Tech</span><span>Jewellery</span></div></div>
-      <div class="iv-card iv-pal"><i style="background:#B9522E"></i><i style="background:#1F4D3A"></i><i style="background:#E2A72E"></i><i style="background:#F6EEE2;border:1px solid #ddd"></i><small style="font-size:12px;font-weight:700">from your logo</small></div>
-      <div class="iv-card iv-site"><div class="bar"></div><h5>Shaped by hand, made to last.</h5><div class="blk" style="width:70%"></div><div class="blk" style="width:50%"></div><div class="cta"></div><div class="grid"><i></i><i></i><i></i></div></div>
-      <div class="iv-card iv-wa"><div class="msg">Diwali post 20% off 🪔</div><div class="msg bot">Done! Your post is ready ✨<br>1 Publish · 2 Edit</div></div>
-    </div>
-  </section>`;
-}
 
 /* ================= wizard ================= */
 const visible = f => !f.when || (S.a.outputs || []).includes(f.when);
@@ -264,8 +235,9 @@ function playSample(lang) {
   renderWizard();
   const text = VOICE_SAMPLES[lang].o, o = $('#vOrig'), w = $('#vWave');
   w.classList.add('on');
-  let i = 0;
+  let i = 0; const v = S.voice;
   const tick = setInterval(() => {
+    if (S.voice !== v) { clearInterval(tick); return; }
     i += 3; S.voice.original = text.slice(0, i); if ($('#vOrig')) $('#vOrig').value = S.voice.original;
     if (i >= text.length) { clearInterval(tick); S.voice.original = text; $('#vWave')?.classList.remove('on'); processVoice(); }
   }, 22);
@@ -316,7 +288,8 @@ function renderWizard() {
   S.screen = 'wizard';
   const st = STEPS[S.step], last = S.step === STEPS.length - 1;
   const pct = Math.round((S.step / (STEPS.length - 1)) * 100);
-  app.innerHTML = `<div class="wizard">
+  renderTopbar(); scheduleSave();
+  app.innerHTML = `${projectBar()}<div class="wizard">
     <nav class="rail" aria-label="Steps"><div class="rail-progress"><i style="width:${pct}%"></i></div><ol>
       ${STEPS.map((s, i) => `<li class="${i === S.step ? 'active' : ''} ${i < S.maxStep || (i < S.step) ? 'done' : ''}"><button type="button" data-goto="${i}"><span class="num">${i < S.step || i < S.maxStep ? '✓' : i + 1}</span><span class="t">${s.kicker}</span></button></li>`).join('')}
     </ol></nav>
@@ -360,7 +333,8 @@ function generate() {
     setTimeout(() => li.classList.add('on'), i * 480);
     setTimeout(() => { li.classList.add('done'); li.querySelector('.d').textContent = '✓'; }, i * 480 + 420);
   });
-  setTimeout(() => { ov.hidden = true; S.tab = null; renderResults(); window.scrollTo(0, 0); }, lis.length * 480 + 500);
+  const pid = S.pid;
+  setTimeout(() => { ov.hidden = true; if (S.pid === pid) finishBuild(); }, lis.length * 480 + 500);
 }
 
 /* ================= content generation (templated) ================= */
@@ -386,7 +360,8 @@ function info() {
   const name = a.name || 'Your Brand';
   const base = { Budget: 299, 'Mid-range': 799, Premium: 1499, Luxury: 4999 }[a.price] || 799;
   const prods = [0, 1, 2].map(i => ({ name: (a.products || [])[i] || cat.products[i], price: base + i * Math.round(base * .4 / 50) * 50 }))
-    .concat(S.extraProducts);
+    .concat(S.extraProducts).filter(p => !(a.hidden || []).includes(p.name))
+    .map(p => ({ ...p, price: (a.prices || {})[p.name] ?? p.price }));
   const usps = (a.usp || []).length ? a.usp : ['Premium quality'];
   const pains = (a.pains || []).length ? a.pains : ['Poor service elsewhere', 'Slow delivery', 'Don’t trust online brands'];
   const why = pains.slice(0, 3).map(p => PAIN_ANS[p]);
@@ -396,12 +371,12 @@ function info() {
   return {
     name, initials: name.split(/\s|&/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase(),
     tagline: a.tagline || cat.tagline,
-    hero: USP_HEAD[usps[0]] || cat.hero,
-    heroHi: USP_HEAD_HI[usps[0]],
+    hero: a.headline || USP_HEAD[usps[0]] || cat.hero,
+    heroHi: a.headline ? '' : USP_HEAD_HI[usps[0]],
     sub: `${usps.slice(0, 2).join(', ')} ${(catObj ? catObj.label : 'goods').toLowerCase()}${city ? ' from ' + city : ''}${aud.length ? ', for people who care about ' + aud.join(' and ') : ''}.`,
     prods, usps, why, city,
     cta: a.cta || 'Shop now',
-    occasion: (a.occasions || [])[0] || 'New arrivals', offer: '20% off',
+    occasion: (a.occasions || [])[0] || 'New arrivals', offer: a.offer || '20% off',
     handle: a.social || '@' + name.toLowerCase().replace(/[^a-z0-9]/g, ''),
     domain: name.toLowerCase().replace(/[^a-z0-9]/g, '') + '.brandweave.site',
     phone: a.phone || '+91 98xxx xxxxx',
@@ -438,7 +413,7 @@ function siteHTML(store) {
     <div class="s-strip">${I.usps.slice(0, 3).map(u => `<span>✦ ${esc(u)}</span>`).join('')}<span>✦ ${esc(I.reach)}</span></div>
     <div class="s-sec"><h2>${store ? 'Best sellers' : 'What we offer'}</h2><p>${store ? 'Loved by customers, made in small batches.' : 'A few things people come back to us for.'}</p>
       ${store ? `<div class="filters"><span>All</span>${['New', 'Gifting', 'Under ' + fmt(I.prods[1].price)].map(f => `<span>${esc(f)}</span>`).join('')}</div>` : ''}
-      <div class="s-grid">${I.prods.slice(0, store ? 6 : 3).map((p, i) => `<div class="s-card"><div class="img">${productArt(i)}${i === 0 ? '<span class="badge">Best seller</span>' : ''}${p.isNew ? '<span class="badge">New · via WhatsApp</span>' : ''}</div>
+      <div class="s-grid">${I.prods.slice(0, store ? 6 : 3).map((p, i) => `<div class="s-card"><div class="img">${productArt(i)}${i === 0 ? '<span class="badge">Best seller</span>' : ''}${p.isNew ? `<span class="badge">${p.isNew === 'edit' ? 'New' : 'New · via WhatsApp'}</span>` : ''}</div>
         <div class="body"><h3>${esc(p.name)}</h3><p>${esc(I.usps[i % I.usps.length])}${I.city ? ' · ' + esc(I.city) : ''}</p>
         <div class="row">${store || S.a.offering !== 'Services' ? `<span class="price">${fmt(p.price)}</span>` : '<span></span>'}${store ? `<button type="button" class="s-btn" data-act="addcart" style="padding:8px 14px">Add</button>` : `<button type="button" class="s-btn alt" style="padding:8px 14px">Details</button>`}</div></div></div>`).join('')}</div>
       ${store ? `<div class="pay-row">${(a.payments || ['UPI', 'Cards']).map(p => `<span>${esc(p)}</span>`).join('')}${(a.storeFeatures || []).map(f => `<span>✓ ${esc(f)}</span>`).join('')}</div>` : ''}
@@ -544,6 +519,7 @@ function buildBrief() {
   const a = S.a, p = pal();
   return {
     outputs: a.outputs,
+    project_goal: a.goalText || '',
     identity: { name: a.name || '', tagline: a.tagline || '', city: a.city || '', logo: { uploaded: !!S.logo, colors: S.logoColors } },
     palette: { name: p.name, primary: p.primary, secondary: p.secondary, accent: p.accent, bg: p.bg, ink: p.ink },
     category: { id: a.category || '', offering: a.offering || '', stage: a.stage || '', team_size: a.size || '' },
@@ -574,7 +550,7 @@ Brand: tagline "${I.tagline}". Palette ${p.name}: primary ${p.primary}, secondar
 Typography: ${FONTS[a.font].label} headlines. Imagery: ${a.imagery || 'your choice'}.
 Personality: ${sliderWords().join('; ')}. Voice: ${(a.voiceWords || []).join(', ') || 'clear and warm'}.
 
-Business model: ${(a.revenue || []).join(', ') || 'one-time sales'}; typical order ${a.aov || 'n/a'}; sells via ${(a.channels || []).join(', ') || 'n/a'}; reach: ${a.reach || 'n/a'}; payments: ${(a.payments || []).join(', ') || 'n/a'}.
+${a.goalText ? `Project goal, in the owner's words: "${a.goalText}"\n` : ''}Business model: ${(a.revenue || []).join(', ') || 'one-time sales'}; typical order ${a.aov || 'n/a'}; sells via ${(a.channels || []).join(', ') || 'n/a'}; reach: ${a.reach || 'n/a'}; payments: ${(a.payments || []).join(', ') || 'n/a'}.
 Audience: ${a.market || 'B2C'}, ages ${(a.ages || []).join(', ') || 'all'}, ${a.gender || 'everyone'}, interested in ${(a.interests || []).join(', ') || 'n/a'}. Customer languages: ${(a.custLangs || ['English']).join(', ')}.
 Differentiators: ${I.usps.join(', ')}. Pains to address: ${(a.pains || []).join('; ') || 'n/a'}. Top offerings: ${I.prods.slice(0, 3).map(x => x.name).join(', ')}. Competitors: ${a.competitors || 'n/a'}.
 References: ${S.refs.length} uploaded images; URLs: ${a.refUrls || 'none'}; liked styles: ${Object.keys(a.styles).filter(k => a.styles[k] === 1).join(', ') || 'none'}; avoid: ${Object.keys(a.styles).filter(k => a.styles[k] === -1).join(', ') || 'none'}.
@@ -594,16 +570,16 @@ function briefHTML() {
 
 /* ---------- results shell ---------- */
 function renderResults() {
-  S.screen = 'results';
+  S.screen = 'results'; renderTopbar(); scheduleSave();
   reelTimers.forEach(clearTimeout);
   const outs = S.a.outputs || [], I = info(), p = pal();
   const tabs = [...outs.map(o => [o, { website: 'Website', store: 'Online store', graphics: 'Graphics', video: 'Promo video' }[o]]), ['brief', 'Brief & prompt']];
   if (!S.tab || !tabs.some(t => t[0] === S.tab)) S.tab = tabs[0][0];
   const body = { website: () => browserFrame(siteHTML(false)), store: () => browserFrame(siteHTML(true), '/shop'), graphics: graphicsHTML, video: videoHTML, brief: briefHTML }[S.tab]();
-  app.innerHTML = `<section class="results">
-    <div class="res-head"><div><span class="eyebrow" style="margin:0">Brand kit ready</span><h2>${esc(I.name)}</h2><p>${outs.length} deliverables built from your answers. Change anything here or from WhatsApp.</p></div>
+  app.innerHTML = `${projectBar()}<section class="results">
+    <div class="res-head"><div><span class="eyebrow" style="margin:0">Brand kit ready</span><h2>${esc(I.name)}</h2><p>${outs.length} deliverables built from your answers. This is your draft; nobody else sees it until you publish.</p></div>
       <div class="kit"><span class="sw-inline">${[p.primary, p.secondary, p.accent, p.bg].map(c => `<i style="background:${c}"></i>`).join('')}</span>
-        <button type="button" class="btn ghost" data-act="edit">Edit answers</button><button type="button" class="btn ghost" data-act="generate">Regenerate</button><button type="button" class="btn" data-toast="Published to ${esc(I.domain)} (demo)">Publish</button></div></div>
+        <button type="button" class="btn ghost" data-act="edit">Edit answers</button><a class="btn ghost" href="#/p/${S.pid}/edit">Describe a change</a><a class="btn" href="#/p/${S.pid}/publish">Review and publish</a></div></div>
     <div class="tabs" role="tablist">${tabs.map(([k, l]) => `<button type="button" role="tab" class="tab ${S.tab === k ? 'on' : ''}" data-tab="${k}" aria-selected="${S.tab === k}">${l}</button>`).join('')}</div>
     <div id="tabBody">${body}</div></section>`;
 }
@@ -640,7 +616,7 @@ const miniWrap = html => `<div class="attach" style="${brandVars()}">${html}</di
 const COLORS = { blue: '#2453D6', green: '#1F7A4D', red: '#C8302F', purple: '#5B3DF5', pink: '#D9488B', orange: '#E36A1E', black: '#17151F', yellow: '#C98A12', teal: '#0E7C7B', brown: '#7A4A2A', maroon: '#7B1E2B', navy: '#1B2A5E' };
 const OCCASIONS = ['diwali', 'holi', 'eid', 'christmas', 'new year', 'valentine', 'wedding', 'sale', 'new arrivals', 'grand opening'];
 const titleCase = s => s.replace(/\b\w/g, c => c.toUpperCase());
-const rerender = () => { if (S.screen === 'results') renderResults(); else if (S.screen === 'wizard') renderWizard(); };
+const rerender = () => { if (S.screen === 'results') renderResults(); else if (S.screen === 'wizard') renderWizard(); else if (S.pid) { saveNow(); route(true); } };
 
 async function handleCommand(raw) {
   const text = raw.trim(); if (!text) return;
@@ -671,7 +647,7 @@ async function handleCommand(raw) {
     const hex = COLORS[name], p = pal();
     S.custom = { ...p, name: 'Custom (via WhatsApp)', primary: hex, bg: hslToHex(hsl(hex)[0], .3, .96) };
     rerender();
-    return botSay(`🎨 Primary colour changed to <b>${name}</b> ${hex}\n<span class="sw-row"><i style="background:${hex}"></i><i style="background:${p.secondary}"></i><i style="background:${p.accent}"></i></span>Updated everywhere: website, store, graphics and video.${S.screen === 'results' ? '' : '\nOpen the app to see it.'}`);
+    return botSay(`🎨 Primary colour changed to <b>${name}</b> ${hex}\n<span class="sw-row"><i style="background:${hex}"></i><i style="background:${p.secondary}"></i><i style="background:${p.accent}"></i></span>${currentProject()?.live ? 'Saved to your draft. Your live site stays the same until you publish.' : 'Updated everywhere: website, store, graphics and video.'}`);
   }
   if (/add product|new product/.test(t)) {
     const m = text.match(/product\s+(.+?)\s*(?:₹|rs\.?|inr)?\s*(\d[\d,]*)\s*$/i);
@@ -747,21 +723,19 @@ document.addEventListener('click', e => {
   if (d.unref) { S.refs.splice(+d.unref, 1); $('#refGrid').innerHTML = refsInner(); return; }
   if (d.goto !== undefined) { goStep(+d.goto); return; }
   if (d.sample) { playSample(d.sample); return; }
-  if (d.tab) { S.tab = d.tab; renderResults(); return; }
-  if (d.device) { S.device = d.device; renderResults(); return; }
-  if (d.lang) { S.lang = d.lang; if (d.lang === 'HI' && !info().heroHi) toast('Hindi copy for this headline is created in production'); renderResults(); return; }
+  if (d.tab) { S.tab = d.tab; rerender(); return; }
+  if (d.device) { S.device = d.device; rerender(); return; }
+  if (d.lang) { S.lang = d.lang; if (d.lang === 'HI' && !info().heroHi) toast('Hindi copy for this headline is created in production'); rerender(); return; }
   if (d.toast) { toast(d.toast); return; }
   if (d.q) { addMsg('me', esc(d.q)); handleCommand(d.q); return; }
   if (d.copy) { navigator.clipboard?.writeText(d.copy === 'json' ? JSON.stringify(buildBrief(), null, 2) : compiledPrompt()).then(() => toast('Copied'), () => toast('Copy not allowed here')); return; }
   if (el.id === 'micBtn') { S.voice.rec ? stopRec() : startRec(); return; }
   switch (d.act) {
-    case 'start': goStep(0); break;
-    case 'demo': fillDemo(); break;
     case 'next': goStep(S.step + 1); break;
     case 'back': goStep(S.step - 1); break;
     case 'generate': if (S.voice.rec) stopRec(); generate(); break;
-    case 'edit': goStep(0); break;
-    case 'play': playReel(); break;
+    case 'edit': S.step = 0; location.hash = `#/p/${S.pid}/setup`; break;
+    case 'play': S.viewSnap ? withSnap(S.viewSnap, playReel) : playReel(); break;
     case 'addcart': S.cart++; $$('.cart-pill em').forEach(x => x.textContent = S.cart); toast('Added to cart'); break;
     case 'openwa': openWA(); break;
     case 'linkwa':
@@ -786,11 +760,11 @@ document.addEventListener('change', async e => {
   const el = e.target;
   if (el.id === 'logoInput' && el.files[0]) {
     const r = new FileReader();
-    r.onload = async () => { await loadLogo(r.result); renderWizard(); toast(`Found ${S.logoColors.length} colours in your logo`); };
+    r.onload = async () => { await loadLogo(await shrink(r.result, 400, 'image/png')); renderWizard(); toast(`Found ${S.logoColors.length} colours in your logo`); };
     r.readAsDataURL(el.files[0]);
   }
   if (el.id === 'refInput') {
-    for (const f of el.files) { const url = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(f); }); S.refs.push(url); }
+    for (const f of el.files) { const url = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(f); }); S.refs.push(await shrink(url, 480, 'image/jpeg')); }
     $('#refGrid').innerHTML = refsInner();
   }
   if (el.id === 'vLang') { S.voice.lang = el.value; renderWizard(); }
@@ -804,10 +778,9 @@ document.addEventListener('dragleave', e => { const d = e.target.closest('#logoD
 document.addEventListener('drop', e => {
   const d = e.target.closest('#logoDrop'); if (!d) return; e.preventDefault();
   const f = e.dataTransfer.files[0]; if (!f || !f.type.startsWith('image/')) return;
-  const r = new FileReader(); r.onload = async () => { await loadLogo(r.result); renderWizard(); }; r.readAsDataURL(f);
+  const r = new FileReader(); r.onload = async () => { await loadLogo(await shrink(r.result, 400, 'image/png')); renderWizard(); }; r.readAsDataURL(f);
 });
 
-$('#homeBtn').addEventListener('click', renderIntro);
 $('#demoBtn').addEventListener('click', fillDemo);
 $('#waOpen').addEventListener('click', () => $('#wa').classList.contains('open') ? closeWA() : openWA());
 $('#waClose').addEventListener('click', closeWA);
@@ -818,4 +791,3 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') closeWA();
 });
 
-renderIntro();
